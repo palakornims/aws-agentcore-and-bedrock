@@ -57,6 +57,7 @@ A diagram of Part A is in `docs/flowchart.html`.
 | `poc-stack.yaml` | Part A CloudFormation stack: S3 code bucket, AgentCore Runtime, Gateway + Lambda weather tool, Memory, Lambda `AskFunction`, API Gateway HTTP API, IAM roles |
 | `resources.yaml` | A template for choosing your own emulator resources |
 | `stack.sh` | `deploy`, `test`, `web`, `delete` for the Part A stack (refuses any non-emulator account) |
+| `cleanup.sh` | Stops everything the POC started and checks it is gone; `--reports`, `--docker`, `--all` remove more |
 | `test_stack.py` | Calls the deployed Part A resources |
 | `web.py`, `web/index.html` | Local chat page on `127.0.0.1:8000` that asks the agent through API Gateway |
 | `build_agent.py` | Zips `agent/` for the emulator runtime; embeds the markdown; skips `qa_agent.py` |
@@ -80,7 +81,7 @@ uv venv && uv pip install -r requirements.txt
 ( . ~/.aws/emulator/9297.env && .venv/bin/python poc.py )   # or: poc.py gateway memory
 ./stack.sh deploy && ./stack.sh test
 ./stack.sh web                            # open http://127.0.0.1:8000
-./stack.sh delete; ./emulator.sh stop     # stop wipes all emulator state
+./cleanup.sh                              # stops everything and checks it is gone (see "Clean up" below)
 ```
 
 ### Part B: QA agent with Ergo
@@ -100,6 +101,24 @@ PYTHONUNBUFFERED=1 .venv/bin/python demo-app/app.py
 ```
 
 The report lands in `reports/qa-report-<time>/report.md` with `screenshots/` beside it.
+
+### Clean up
+
+`./cleanup.sh` stops everything the POC starts, then checks that ports 8000, 8100, 8931 and 9297
+are free and no emulator container runs.
+
+| Step | What it does |
+|---|---|
+| 1. Stop POC processes | Finds `web.py`, `demo-app/app.py`, `qa_agent.py`, `poc.py`, `test_stack.py` and Playwright MCP (with the Chrome it started) whose working folder is this project; sends TERM, then CONT so processes paused with Ctrl+Z exit too; KILL after 5 s if needed |
+| 2. Stop the emulator | `./emulator.sh stop`; this also removes the stack and all its resources (state is in memory only) |
+| 3. `--docker` (optional) | Removes the `aws-emulator` image (about 1.8 GB), its Docker network and `~/.aws/emulator/9297` |
+| 4. `--reports` (optional) | Deletes `reports/`, `.playwright-mcp/`, and images and `.yml` snapshots in the project root |
+| 5. Check | Prints any port still in use, or "all clean" |
+
+Notes:
+- Use Ctrl+C, not Ctrl+Z, to stop a server: Ctrl+Z only pauses it and it keeps its port.
+- Other Docker containers and programs are never touched.
+- Real AWS needs no cleanup: Part B creates no resources, it only calls the model.
 
 ## 5. Part B design
 

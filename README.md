@@ -47,10 +47,24 @@ updates the Runtime.
 
 ### 4. Clean up
 
+One command stops everything the POC started on your Mac and checks that it is gone:
+
 ```bash
-./stack.sh delete        # empties the bucket and deletes the stack
-./emulator.sh stop       # stops the container; all emulator state is wiped
+./cleanup.sh             # stops web.py, the login app, qa_agent.py, Playwright MCP and the emulator
+./cleanup.sh --reports   # also deletes reports/, .playwright-mcp/ and screenshots/snapshots the agent saved here
+./cleanup.sh --docker    # also removes the emulator's Docker image (1.8 GB), network and ~/.aws/emulator/9297
+./cleanup.sh --all       # all of the above
 ```
+
+It ends with `all clean: ports 8000, 8100, 8931 and 9297 are free, no emulator container`.
+
+- It stops only processes started from this folder, including ones paused with **Ctrl+Z** (they
+  keep their port until resumed; the script resumes them so they exit). Stop servers with
+  **Ctrl+C**, not Ctrl+Z.
+- Stopping the emulator removes the stack and every resource in it, because emulator state is in
+  memory only. To remove just the stack and keep the emulator running: `./stack.sh delete`.
+- Nothing to clean on real AWS: the README creates no AWS resources. `qa_agent.py` only calls
+  the Bedrock model, which is billed per call.
 
 ## Ask questions in a browser
 
