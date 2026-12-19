@@ -1,0 +1,29 @@
+{
+  "_comment": "Choose the Amazon Bedrock model for qa_agent.py. Set 'model' to one of the names in 'models', or to a full model ID. Override for one run with: ./qa_agent.py --model sonnet",
+
+  "model": "ergo",
+  "aws_region": "us-east-1",
+  "aws_profile": "",
+
+  "effort": "high",
+  "max_tokens": 16000,
+  "max_steps": 80,
+  "prompt_cache": true,
+  "fallback_models": ["anthropic.claude-opus-4-8"],
+
+  "mcp_url": "http://127.0.0.1:8931/mcp",
+  "blocked_tools": ["browser_file_upload", "browser_run_code_unsafe"],
+  "screenshots": true,
+  "screenshot_after": ["browser_navigate", "browser_click", "browser_fill_form", "browser_type",
+                       "browser_press_key", "browser_select_option", "browser_navigate_back"],
+
+  "models": {
+    "ergo":       {"id": "global.amazon.ergo-1.0",      "endpoint": "converse", "prompt_cache": false, "note": "Amazon Ergo 1.0: Amazon's open-weight model. Text only, reasoning effort fixed (the 'effort' and 'fallback_models' settings do not apply). Cross-Region profiles only: global.amazon.ergo-1.0 or us.amazon.ergo-1.0."},
+    "opus":       {"id": "anthropic.claude-opus-5-5",   "endpoint": "mantle",  "note": "Claude Opus 5.5: best for multi-step agent work. $4/$20 per MTok on the Claude API; Bedrock sets its own price."},
+    "sonnet":     {"id": "anthropic.claude-sonnet-5-5", "endpoint": "mantle",  "note": "Claude Sonnet 5.5: faster and cheaper than Opus."},
+    "haiku":      {"id": "anthropic.claude-haiku-5-5",  "endpoint": "mantle",  "note": "Claude Haiku 5.5: cheapest and fastest, for simple checks."},
+    "opus-4.8":   {"id": "anthropic.claude-opus-4-8",   "endpoint": "mantle",  "note": "Claude Opus 4.8: open to every Bedrock account without an access request."},
+    "sonnet-5":   {"id": "anthropic.claude-sonnet-5",   "endpoint": "mantle",  "note": "Claude Sonnet 5: open to every Bedrock account without an access request."},
+    "fable":      {"id": "global.anthropic.claude-fable-5-2", "endpoint": "runtime", "note": "Claude Fable 5.2: most capable and most expensive. Bedrock serves it on bedrock-runtime only."}
+  }
+}

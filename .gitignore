@@ -1,0 +1,30 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.build/
+
+# Test output and browser tool files
+reports/
+.playwright-mcp/
+*.log
+
+# Credentials and local config: never commit
+.env
+.env.*
+*.pem
+*.key
+.aws/
+.aws-emulator/
+emulator_credentials
+credentials
+credentials.json
+prompt_files.py
+
+# Editors, OS and tool settings
+.DS_Store
+.idea/
+.vscode/
+.claude/
+node_modules/

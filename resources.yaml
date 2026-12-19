@@ -1,0 +1,20 @@
+# Choose your resources here: add, edit or delete blocks under Resources, then deploy again.
+Resources:
+  ChatMemory:
+    Type: AWS::BedrockAgentCore::Memory
+    Properties:
+      Name: my_chat_memory
+      EventExpiryDuration: 7
+
+  OrdersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: my-orders
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: id, AttributeType: S}]
+      KeySchema: [{AttributeName: id, KeyType: HASH}]
+
+  FilesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: my-files

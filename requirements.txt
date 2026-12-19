@@ -1,0 +1,5 @@
+boto3>=1.45
+botocore[crt]
+requests
+anthropic[bedrock]>=2.23
+mcp>=2.3

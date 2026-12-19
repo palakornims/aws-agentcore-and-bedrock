@@ -1,0 +1,258 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: AgentCore POC - Runtime, Gateway with a Lambda tool, Memory and Code Interpreter
+
+Parameters:
+  AgentKey:
+    Type: String
+    Default: ""
+    Description: S3 key of the agent zip. Empty on the first deploy, before the code is uploaded.
+
+Conditions:
+  HasAgentCode: !Not [!Equals [!Ref AgentKey, ""]]
+
+Resources:
+  # ---------- Runtime: runs agent.py ----------
+  AgentCodeBucket:
+    Type: AWS::S3::Bucket
+
+  RuntimeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: bedrock-agentcore.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: runtime
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${AgentCodeBucket.Arn}/*"
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogGroups, logs:DescribeLogStreams]
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:*"
+
+  AgentRuntime:
+    Type: AWS::BedrockAgentCore::Runtime
+    Condition: HasAgentCode
+    Properties:
+      AgentRuntimeName: poc_agent
+      RoleArn: !GetAtt RuntimeRole.Arn
+      NetworkConfiguration: {NetworkMode: PUBLIC}
+      AgentRuntimeArtifact:
+        CodeConfiguration:
+          Code:
+            S3: {Bucket: !Ref AgentCodeBucket, Prefix: !Ref AgentKey}
+          Runtime: PYTHON_3_13
+          EntryPoint: [agent.py]
+
+  # ---------- Gateway: exposes a Lambda function as an MCP tool ----------
+  WeatherFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+
+  WeatherFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      Role: !GetAtt WeatherFunctionRole.Arn
+      Timeout: 30
+      Code:
+        ZipFile: |
+          def handler(event, context):
+              return {"city": event["city"], "tempC": 31}
+
+  GatewayRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: bedrock-agentcore.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: invoke-tools
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt WeatherFunction.Arn
+
+  ToolGateway:
+    Type: AWS::BedrockAgentCore::Gateway
+    Properties:
+      Name: poc-gateway
+      ProtocolType: MCP
+      AuthorizerType: AWS_IAM
+      RoleArn: !GetAtt GatewayRole.Arn
+
+  WeatherTarget:
+    Type: AWS::BedrockAgentCore::GatewayTarget
+    Properties:
+      # The gateway ID is the last part of its ARN.
+      GatewayIdentifier: !Select [1, !Split ["/", !GetAtt ToolGateway.GatewayArn]]
+      Name: weather
+      CredentialProviderConfigurations:
+        - CredentialProviderType: GATEWAY_IAM_ROLE
+      TargetConfiguration:
+        Mcp:
+          Lambda:
+            LambdaArn: !GetAtt WeatherFunction.Arn
+            ToolSchema:
+              InlinePayload:
+                - Name: getWeather
+                  Description: Current weather for a city
+                  InputSchema:
+                    Type: object
+                    Properties:
+                      city: {Type: string}
+                    Required: [city]
+
+  # ---------- Memory: short-term events and long-term facts ----------
+  ChatMemory:
+    Type: AWS::BedrockAgentCore::Memory
+    Properties:
+      Name: poc_memory
+      EventExpiryDuration: 7
+      MemoryStrategies:
+        - SemanticMemoryStrategy:
+            Name: facts
+            Namespaces: ["/facts/{actorId}"]
+
+  # ---------- Web backend: API Gateway -> Lambda -> Runtime ----------
+  AskFunctionRole:
+    Type: AWS::IAM::Role
+    Condition: HasAgentCode
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+      Policies:
+        - PolicyName: invoke-agent
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: bedrock-agentcore:InvokeAgentRuntime
+                Resource:
+                  - !GetAtt AgentRuntime.AgentRuntimeArn
+                  - !Sub "${AgentRuntime.AgentRuntimeArn}/*"
+
+  AskFunction:
+    Type: AWS::Lambda::Function
+    Condition: HasAgentCode
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      Role: !GetAtt AskFunctionRole.Arn
+      Timeout: 30
+      Environment:
+        Variables: {RUNTIME_ARN: !GetAtt AgentRuntime.AgentRuntimeArn}
+      Code:
+        ZipFile: |
+          import json, os, urllib.request
+          from urllib.parse import quote
+          from botocore.auth import SigV4Auth
+          from botocore.awsrequest import AWSRequest
+          from botocore.credentials import Credentials
+
+          def ask(question, session_id):
+              # Signed HTTPS call: the emulator's Lambda boto3 has no bedrock-agentcore client.
+              region = os.environ["AWS_REGION"]
+              url = (f"https://bedrock-agentcore.{region}.amazonaws.com/runtimes/"
+                     f"{quote(os.environ['RUNTIME_ARN'], safe='')}/invocations")
+              body = json.dumps({"prompt": question}).encode()
+              req = AWSRequest(method="POST", url=url, data=body, headers={
+                  "Content-Type": "application/json", "Accept": "application/json",
+                  "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": session_id})
+              creds = Credentials(os.environ["AWS_ACCESS_KEY_ID"], os.environ["AWS_SECRET_ACCESS_KEY"],
+                                  os.environ["AWS_SESSION_TOKEN"])
+              SigV4Auth(creds, "bedrock-agentcore", region).add_auth(req)
+              req = urllib.request.Request(url, data=body, headers=dict(req.headers.items()), method="POST")
+              with urllib.request.urlopen(req, timeout=25) as resp:
+                  return json.loads(resp.read())
+
+          def reply(status, body):
+              return {"statusCode": status, "headers": {"Content-Type": "application/json"},
+                      "body": json.dumps(body)}
+
+          def handler(event, context):
+              try:
+                  data = json.loads(event.get("body") or "{}")
+                  question, session_id = data["question"].strip(), data["sessionId"]
+              except (ValueError, KeyError, TypeError, AttributeError):
+                  return reply(400, {"error": "Send JSON with question and sessionId."})
+              if not question or len(question) > 2000 or not 33 <= len(session_id) <= 256:
+                  return reply(400, {"error": "Question must be 1-2000 characters, sessionId 33-256."})
+              return reply(200, {"answer": ask(question, session_id)["answer"]})
+
+  WebApi:
+    Type: AWS::ApiGatewayV2::Api
+    Condition: HasAgentCode
+    Properties: {Name: poc-web-api, ProtocolType: HTTP}
+
+  AskIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Condition: HasAgentCode
+    Properties:
+      ApiId: !Ref WebApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt AskFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  AskRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Condition: HasAgentCode
+    Properties:
+      ApiId: !Ref WebApi
+      RouteKey: POST /ask
+      AuthorizationType: AWS_IAM   # web.py signs requests, so the API is never open to the public
+      Target: !Sub "integrations/${AskIntegration}"
+
+  WebStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Condition: HasAgentCode
+    Properties: {ApiId: !Ref WebApi, StageName: $default, AutoDeploy: true}
+
+  AskPermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasAgentCode
+    Properties:
+      FunctionName: !Ref AskFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WebApi}/*"
+
+Outputs:
+  WebApiId:
+    Condition: HasAgentCode
+    Value: !Ref WebApi
+  BucketName: {Value: !Ref AgentCodeBucket}
+  RuntimeArn:
+    Condition: HasAgentCode
+    Value: !GetAtt AgentRuntime.AgentRuntimeArn
+  GatewayId:
+    Value: !Select [1, !Split ["/", !GetAtt ToolGateway.GatewayArn]]
+  MemoryId: {Value: !GetAtt ChatMemory.MemoryId}
+  # Built into AgentCore, so there is nothing to create.
+  CodeInterpreterId: {Value: aws.codeinterpreter.v1}

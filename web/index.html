@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Ask the agent</title>
+<style>
+:root{color-scheme:light dark}*{box-sizing:border-box}
+body{margin:0 auto;max-width:720px;height:100dvh;padding:20px 16px;display:flex;flex-direction:column;gap:16px;font:16px/1.5 system-ui,sans-serif}
+h1{margin:0;font-size:28px}#log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+#log p{margin:0;padding:10px 14px;border-radius:12px;max-width:85%;overflow-wrap:anywhere;white-space:pre-wrap;background:light-dark(#e3f3fc,#14324a);align-self:flex-start}
+#log .me{align-self:flex-end;background:#ff7a1a;color:#10223a}#log .err{background:light-dark(#fde3e0,#5a1f1a)}
+form{display:flex;gap:8px}input,button{font:inherit;min-height:46px;border-radius:10px;border:1px solid #7a8a99;padding:0 14px}
+input{flex:1;min-width:0}button{background:#4fb3e8;color:#10223a;font-weight:600}button:disabled{opacity:.5}
+</style></head><body>
+<h1>Ask the agent</h1>
+<div id="log" aria-live="polite"><p>Ask me something. Try “What is AgentCore?”</p></div>
+<form id="form"><input id="question" aria-label="Your question" maxlength="2000" autocomplete="off" required autofocus><button id="send">Ask</button></form>
+<script>
+const $ = id => document.getElementById(id), sessionId = crypto.randomUUID();
+function add(text, cls = "") {
+  const p = document.createElement("p");
+  p.className = cls; p.textContent = text;
+  $("log").append(p); p.scrollIntoView();
+  return p;
+}
+$("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const question = $("question").value.trim();
+  if (!question) return;
+  add(question, "me");
+  $("question").value = ""; $("send").disabled = true;
+  const p = add("Thinking…");
+  try {
+    const res = await fetch("/ask", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question, sessionId})});
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || data.message || "Request failed");
+    p.textContent = data.answer; p.className = "reply";
+  } catch (err) { p.textContent = err.message; p.className = "err"; }
+  $("send").disabled = false; $("question").focus();
+});
+</script></body></html>
