@@ -2,10 +2,45 @@
 
 Full write-up: [docs/POC.md](docs/POC.md). Plan for real AWS: [docs/FUTURE_IMPLEMENTATION.md](docs/FUTURE_IMPLEMENTATION.md).
 
+## Prerequisites
+
+Install these before you start. The parts of the README that need each one are marked.
+
+| Tool | Version | Needed for | Install (macOS) |
+|---|---|---|---|
+| Docker (Docker Desktop, Rancher Desktop or similar) | any recent, running | Emulator (part A) | [docker.com](https://www.docker.com/products/docker-desktop/) |
+| AWS CLI | v2; **2.44 or later** for `aws login` | Emulator scripts; real AWS sign-in (part B) | `brew install awscli` |
+| uv | any recent | Creating the Python environment | `brew install uv` |
+| Python | **3.10 or later** (the packages require it) | All Python scripts | `uv python install 3.12` (uv can fetch it) |
+| curl, bash, git | built into macOS | `emulator.sh` health check, scripts, cloning | already installed |
+| Node.js (with `npx`) | **20 or later** (Playwright MCP requires it) | Browser tools, `./mcp.sh` (part B) | `brew install node` |
+| Google Chrome | any recent | Browser tools, `./mcp.sh` (part B) | [google.com/chrome](https://www.google.com/chrome/) |
+
+Python packages come from `requirements.txt` (`boto3`, `botocore[crt]`, `requests`,
+`anthropic[bedrock]`, `mcp`); step 1 below installs them into `.venv`.
+
+Part B (the QA agent with a real model) also needs an **AWS account** with access to Amazon
+Ergo (`global.amazon.ergo-1.0`) in Amazon Bedrock, and an identity allowed to call it. See
+[Give it AWS credentials](#2-give-it-aws-credentials).
+
+The first run downloads files from the internet: the emulator package and Amazon Linux base
+image (Docker build, about 1.8 GB), the Python packages, and Playwright MCP from npm.
+
+Check what you have:
+
+```bash
+docker info --format '{{.ServerVersion}}'   # Docker is running
+aws --version                                # aws-cli/2.44 or later
+uv --version
+uv run --no-project python --version         # Python 3.10 or later
+node --version                               # v20 or later
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version
+```
+
 ## Test AgentCore step by step (emulator, free)
 
 Everything in this section runs on AWS Emulator on your Mac (account `000000000000`). Nothing
-calls real AWS. Needs Docker, the AWS CLI v2 and [uv](https://docs.astral.sh/uv/).
+calls real AWS. Needs Docker, the AWS CLI, uv and Python (see [Prerequisites](#prerequisites)).
 
 ### 1. Start the emulator and set up Python
 
