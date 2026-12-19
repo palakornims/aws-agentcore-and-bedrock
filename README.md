@@ -2,11 +2,27 @@
 
 Full write-up: [docs/POC.md](docs/POC.md). Plan for real AWS: [docs/FUTURE_IMPLEMENTATION.md](docs/FUTURE_IMPLEMENTATION.md).
 
+## Test AgentCore step by step (emulator, free)
+
+Everything in this section runs on AWS Emulator on your Mac (account `000000000000`). Nothing
+calls real AWS. Needs Docker, the AWS CLI v2 and [uv](https://docs.astral.sh/uv/).
+
+### 1. Start the emulator and set up Python
+
 ```bash
-./emulator.sh start
-uv venv && uv pip install -r requirements.txt
-( . ~/.aws/emulator/9297.env && .venv/bin/python poc.py )     # or: poc.py gateway memory
-./emulator.sh stop
+./emulator.sh start                          # prints "ready"; listens on 127.0.0.1:9297 only
+uv venv && uv pip install -r requirements.txt   # first time only
+. ~/.aws/emulator/9297.env                   # point this terminal at the emulator
+aws sts get-caller-identity --query Account --output text   # must print 000000000000
+```
+
+Run every command below in this terminal. Use a **new** terminal for anything on real AWS.
+
+### 2. Quick demos: one AgentCore feature at a time
+
+```bash
+.venv/bin/python poc.py                      # all four demos, then a summary
+.venv/bin/python poc.py runtime              # or just one: runtime | gateway | memory | code
 ```
 
 | Demo | What it shows |
@@ -18,6 +34,24 @@ uv venv && uv pip install -r requirements.txt
 
 `poc.py` refuses to run unless the account is the emulator's `000000000000`.
 
+### 3. Deploy the full stack with CloudFormation
+
+```bash
+./stack.sh deploy        # S3, Runtime, Gateway + Lambda tool, Memory, Lambda AskFunction, API Gateway
+./stack.sh test          # checks runtime, web API, skills, gateway, memory and code interpreter: each prints PASS
+./stack.sh web           # chat page at http://127.0.0.1:8000 (Ctrl+C to stop)
+```
+
+Run `./stack.sh deploy` again after editing anything in `agent/`: it rebuilds the zip and
+updates the Runtime.
+
+### 4. Clean up
+
+```bash
+./stack.sh delete        # empties the bucket and deletes the stack
+./emulator.sh stop       # stops the container; all emulator state is wiped
+```
+
 ## Ask questions in a browser
 
 ```bash
@@ -26,6 +60,37 @@ uv venv && uv pip install -r requirements.txt
 ```
 
 Browser -> `web.py` (signs the request) -> API Gateway -> Lambda `AskFunction` -> Runtime `agent/agent.py`.
+
+### Prompts to test the agent in the chat page
+
+The emulator has no language model, so `agent/agent.py` answers by keyword: a skill's keywords
+(in the `keywords:` line of each `agent/skills/*.md`) show that skill's playbook; a few fixed
+questions get a fixed answer; anything else is echoed back. Type these into http://127.0.0.1:8000:
+
+| Type this | Expected answer | What it proves |
+|---|---|---|
+| `who are you` | "I am a senior QA automation engineer agent..." and the list of 5 skills | Persona and skills reached the Runtime |
+| `what is agentcore?` | "AgentCore is an AWS service for running AI agents..." | Fixed answer |
+| `how did my question reach you? lambda?` | "Your question came through API Gateway to a Lambda function, which called me." | The path Browser → API Gateway → Lambda → Runtime |
+| `write a test plan for the login page` | Skill: **test-planning** | Skill routing |
+| `what should we test on the sign-in page?` | Skill: **test-planning** | Another keyword for the same skill |
+| `test the ui of the login page` | Skill: **ui-automation** | |
+| `run an end to end test with playwright` | Skill: **ui-automation** | |
+| `test the api endpoint /ask` | Skill: **api-testing** | |
+| `check the status code of a bad request` | Skill: **api-testing** | |
+| `report a bug: dashboard shows the wrong name` | Skill: **bug-report** | |
+| `write the report for today's run` | Skill: **test-report** | |
+| `generate report` | Skill: **test-report** | |
+| `hello` | "agent heard: hello" | No keyword matched: echo |
+| *(empty, or only spaces)* | Error: "Question must be 1-2000 characters..." | Input validation in the Lambda |
+
+Every skill answer starts with "[No model connected: showing the playbook, no test was run]":
+the playbook is shown, nothing is tested. That text comes from your local markdown, so edit a
+skill, run `./stack.sh deploy`, and ask again to see the change.
+
+Known quirk: `write a test report` shows **bug-report**, not test-report, because "test report"
+is also a bug-report keyword and skills are checked in file-name order. Use `generate report` or
+`write the report` for the test-report skill.
 
 ## The agent
 

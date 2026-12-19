@@ -10,6 +10,24 @@ reports/
 .playwright-mcp/
 *.log
 
+# Screenshots and pictures made by test runs, wherever they are saved
+# (reports/, *-screenshots/ from --report-file, files the agent names itself)
+*-screenshots/
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+# Page snapshots the agent saves by name (Playwright browser_snapshot). Project YAML uses .yaml
+/*.yml
+*snapshot*.yml
+# ...but keep pictures that belong to the docs
+!docs/**/*.png
+!docs/**/*.jpg
+!docs/**/*.jpeg
+!docs/**/*.webp
+!docs/**/*.gif
+
 # Credentials and local config: never commit
 .env
 .env.*
